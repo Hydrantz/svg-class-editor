@@ -21,6 +21,21 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import xml.etree.ElementTree as ET
 
+PREMADE_CLASSES = [
+    "svg-color-black-stroke",
+    "svg-color-black-fill",
+    "svg-color-gray-stroke",
+    "svg-color-gray-fill",
+    "svg-color-blue-stroke",
+    "svg-color-blue-fill",
+    "svg-color-yellow-stroke",
+    "svg-color-yellow-fill",
+    "svg-color-text-stroke",
+    "svg-color-text-fill",
+    "svg-color-transparent-stroke",
+    "svg-color-transparent-fill",
+]
+
 SVG_NS = "http://www.w3.org/2000/svg"
 XLINK_NS = "http://www.w3.org/1999/xlink"
 ET.register_namespace("", SVG_NS)
@@ -305,6 +320,21 @@ class SVGClassEditor(tk.Tk):
         ttk.Entry(filter_frame, textvariable=self.filter_var, width=40).pack(side=tk.LEFT, padx=6)
         ttk.Button(filter_frame, text="Clear", command=lambda: self.filter_var.set("")).pack(side=tk.LEFT)
 
+        qs_frame = ttk.LabelFrame(self, text="Quick Select by Shape", padding=(8, 4))
+        qs_frame.pack(side=tk.TOP, fill=tk.X, padx=8, pady=(2, 0))
+
+        self._qs_vars = {}
+        for shape in ("rect", "circle", "ellipse", "line", "polyline", "polygon", "path"):
+            var = tk.BooleanVar(value=False)
+            self._qs_vars[shape] = var
+            ttk.Checkbutton(qs_frame, text=shape, variable=var).pack(side=tk.LEFT, padx=(0, 6))
+
+        ttk.Separator(qs_frame, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=6)
+        ttk.Button(qs_frame, text="Select matching", command=self.quick_select_by_type).pack(side=tk.LEFT, padx=(0, 4))
+        ttk.Button(qs_frame, text="Add to selection", command=lambda: self.quick_select_by_type(add=True)).pack(side=tk.LEFT, padx=(0, 4))
+        ttk.Button(qs_frame, text="All", command=self._qs_check_all).pack(side=tk.LEFT)
+        ttk.Button(qs_frame, text="None", command=self._qs_check_none).pack(side=tk.LEFT, padx=(2, 0))
+
         paned = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
         paned.pack(fill=tk.BOTH, expand=True, padx=8, pady=8)
 
@@ -339,7 +369,7 @@ class SVGClassEditor(tk.Tk):
 
         ttk.Label(mframe, text="Class tokens:").grid(row=1, column=0, sticky=tk.W, pady=(6, 0))
         self.class_listbox = tk.Listbox(mframe, height=8, selectmode=tk.EXTENDED)
-        self.class_listbox.grid(row=2, column=0, rowspan=4, sticky="nsew", padx=(0,8))
+        self.class_listbox.grid(row=2, column=0, rowspan=5, sticky="nsew", padx=(0,8))
         mframe.grid_columnconfigure(0, weight=1)
 
         self.new_class_var = tk.StringVar()
@@ -347,18 +377,25 @@ class SVGClassEditor(tk.Tk):
         ttk.Entry(mframe, textvariable=self.new_class_var, width=28).grid(row=2, column=2, sticky=tk.W)
         ttk.Button(mframe, text="Add to list", command=self.add_class).grid(row=2, column=3, sticky=tk.W, padx=4)
 
-        ttk.Button(mframe, text="Remove Selected", command=self.remove_selected_classes).grid(row=3, column=2, columnspan=2, sticky=tk.W, pady=4)
-        ttk.Button(mframe, text="Clear List", command=self.clear_all_classes).grid(row=4, column=2, columnspan=2, sticky=tk.W, pady=4)
+        ttk.Label(mframe, text="Premade:").grid(row=3, column=1, sticky=tk.W, pady=(4, 0))
+        self.premade_var = tk.StringVar()
+        premade_cb = ttk.Combobox(mframe, textvariable=self.premade_var, values=PREMADE_CLASSES,
+                                  state="readonly", width=26)
+        premade_cb.grid(row=3, column=2, sticky=tk.W, pady=(4, 0))
+        ttk.Button(mframe, text="Add to list", command=self.add_premade_class).grid(row=3, column=3, sticky=tk.W, padx=4, pady=(4, 0))
 
-        ttk.Separator(mframe, orient=tk.HORIZONTAL).grid(row=5, column=1, columnspan=3, sticky="ew", pady=8)
+        ttk.Button(mframe, text="Remove Selected", command=self.remove_selected_classes).grid(row=4, column=2, columnspan=2, sticky=tk.W, pady=4)
+        ttk.Button(mframe, text="Clear List", command=self.clear_all_classes).grid(row=5, column=2, columnspan=2, sticky=tk.W, pady=4)
 
-        ttk.Label(mframe, text="Apply mode:").grid(row=6, column=1, sticky=tk.W)
+        ttk.Separator(mframe, orient=tk.HORIZONTAL).grid(row=6, column=1, columnspan=3, sticky="ew", pady=8)
+
+        ttk.Label(mframe, text="Apply mode:").grid(row=7, column=1, sticky=tk.W)
         self.apply_mode = tk.StringVar(value="set")
-        ttk.Radiobutton(mframe, text="Set exactly (replace)", variable=self.apply_mode, value="set").grid(row=6, column=2, sticky=tk.W)
-        ttk.Radiobutton(mframe, text="Append (merge)", variable=self.apply_mode, value="append").grid(row=6, column=3, sticky=tk.W)
-        ttk.Radiobutton(mframe, text="Remove (subtract)", variable=self.apply_mode, value="remove").grid(row=7, column=2, sticky=tk.W)
+        ttk.Radiobutton(mframe, text="Set exactly (replace)", variable=self.apply_mode, value="set").grid(row=7, column=2, sticky=tk.W)
+        ttk.Radiobutton(mframe, text="Append (merge)", variable=self.apply_mode, value="append").grid(row=7, column=3, sticky=tk.W)
+        ttk.Radiobutton(mframe, text="Remove (subtract)", variable=self.apply_mode, value="remove").grid(row=8, column=2, sticky=tk.W)
 
-        ttk.Button(mframe, text="Apply To Selected", command=self.apply_classes_to_selected).grid(row=7, column=3, sticky=tk.W, pady=(6,0))
+        ttk.Button(mframe, text="Apply To Selected", command=self.apply_classes_to_selected).grid(row=8, column=3, sticky=tk.W, pady=(6,0))
 
         pframe = ttk.LabelFrame(right_frame, text="Preview (approximate, now with paths)", padding=8)
         pframe.pack(fill=tk.BOTH, expand=True, pady=(8, 0))
@@ -507,6 +544,13 @@ class SVGClassEditor(tk.Tk):
         self.class_listbox.insert(tk.END, token)
         self.new_class_var.set("")
 
+    def add_premade_class(self):
+        token = self.premade_var.get()
+        if not token: return
+        existing = [self.class_listbox.get(i) for i in range(self.class_listbox.size())]
+        if token not in existing:
+            self.class_listbox.insert(tk.END, token)
+
     def remove_selected_classes(self):
         sel = list(self.class_listbox.curselection())
         for i in reversed(sel):
@@ -562,6 +606,35 @@ class SVGClassEditor(tk.Tk):
             return self.filtered_indices.index(idx) + 1
         except ValueError:
             return 0
+
+    # ---- Quick Select ----
+    def _qs_check_all(self):
+        for var in self._qs_vars.values():
+            var.set(True)
+
+    def _qs_check_none(self):
+        for var in self._qs_vars.values():
+            var.set(False)
+
+    def quick_select_by_type(self, add=False):
+        chosen_tags = {tag for tag, var in self._qs_vars.items() if var.get()}
+        if not chosen_tags:
+            return
+        matching_iids = [
+            str(idx)
+            for idx in self.filtered_indices
+            if local_name(self.elements[idx].tag) in chosen_tags
+        ]
+        if not matching_iids:
+            self.status_var.set("No matching elements found in current view.")
+            return
+        if add:
+            current = set(self.treeview.selection())
+            matching_iids = list(current | set(matching_iids))
+        self.treeview.selection_set(matching_iids)
+        if matching_iids:
+            self.treeview.see(matching_iids[0])
+        self.status_var.set(f"Selected {len(matching_iids)} element(s) by shape type.")
 
     # ---- Preview ----
     def redraw_preview(self):
